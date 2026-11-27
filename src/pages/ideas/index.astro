@@ -9,12 +9,13 @@ const ideas = (await getCollection('ideas')).sort(
 
 const formatDate = (date: Date) => date.toISOString().slice(0, 10);
 const uniqueTagCount = new Set([...ideas.flatMap((item) => item.data.tags), 'AI', '技术', 'Kimi K3']).size;
-const latestDate = '2026-07-29';
+const allIdeaDates = [...ideas.map((item) => formatDate(item.data.date)), '2026-07-29'].sort().reverse();
+const latestDate = allIdeaDates[0] ?? '--';
 ---
 
 <Layout title="想法" description="记录突然冒出来的灵感，以及它们如何慢慢找到自己的形状。">
   <section class="page-wrap page-shell">
-    <div class="page-header reveal">
+    <div class="page-header">
       <div class="page-header-copy">
         <p class="page-kicker">Ideas archive</p>
         <h1 class="page-title">想法</h1>

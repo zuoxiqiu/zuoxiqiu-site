@@ -4,19 +4,31 @@ import Layout from '../../layouts/Layout.astro';
 import { getExcerpt, getReadingMinutes } from '../../utils/content';
 
 export async function getStaticPaths() {
-  const thoughts = await getCollection('thinking');
-  return thoughts.filter((thought) => thought.id !== 'facts-and-opinions').map((thought) => ({
-    params: { slug: thought.id },
-    props: { thought },
-  }));
+  const sorted = (await getCollection('thinking')).sort(
+    (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+  );
+
+  return sorted
+    .map((thought, index) => ({
+      thought,
+      newer: sorted[index - 1] ?? null,
+      older: sorted[index + 1] ?? null,
+    }))
+    .filter(({ thought }) => thought.id !== 'facts-and-opinions')
+    .map(({ thought, newer, older }) => ({
+      params: { slug: thought.id },
+      props: { thought, newer, older },
+    }));
 }
 
-const { thought } = Astro.props;
-const { Content } = await render(thought);
+const { thought, newer, older } = Astro.props;
+const { Content, headings } = await render(thought);
 
 const formatDate = (date: Date) => date.toISOString().slice(0, 10);
 const description = thought.data.summary ?? getExcerpt(thought.body, 120);
 const readingMinutes = thought.data.readingMinutes ?? getReadingMinutes(thought.body);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const showToc = tocHeadings.length >= 3;
 ---
 
 <Layout
@@ -33,7 +45,30 @@ const readingMinutes = thought.data.readingMinutes ?? getReadingMinutes(thought.
       </div>
 
       <h1 class="article-title">{thought.data.title}</h1>
+
+      {thought.data.tags.length > 0 && (
+        <div class="article-tags" aria-label="文章标签">
+          {thought.data.tags.map((tag: string) => (
+            <a href={`/thinking/?tag=${encodeURIComponent(tag)}`} class="tag tag-link">
+              #{tag}
+            </a>
+          ))}
+        </div>
+      )}
     </header>
+
+    {showToc && (
+      <details class="article-toc">
+        <summary>目录 · {tocHeadings.length} 节</summary>
+        <ol>
+          {tocHeadings.map((h) => (
+            <li class={`toc-depth-${h.depth}`}>
+              <a href={`#${h.slug}`}>{h.text}</a>
+            </li>
+          ))}
+        </ol>
+      </details>
+    )}
 
     <div class="article-content">
       <div class="article-prose prose">
@@ -41,8 +76,45 @@ const readingMinutes = thought.data.readingMinutes ?? getReadingMinutes(thought.
       </div>
     </div>
 
+    {(older || newer) && (
+      <nav class="article-pager" aria-label="相邻文章">
+        {older ? (
+          <a href={`/thinking/${older.id}`} class="article-pager-link">
+            <span class="article-pager-dir">← 上一篇</span>
+            <span class="article-pager-title">{older.data.title}</span>
+          </a>
+        ) : (
+          <div aria-hidden="true"></div>
+        )}
+        {newer ? (
+          <a href={`/thinking/${newer.id}`} class="article-pager-link is-next">
+            <span class="article-pager-dir">下一篇 →</span>
+            <span class="article-pager-title">{newer.data.title}</span>
+          </a>
+        ) : (
+          <div aria-hidden="true"></div>
+        )}
+      </nav>
+    )}
+
     <div class="article-back">
       <a href="/thinking" class="back-link">返回思考列表</a>
+      <button type="button" class="copy-link-btn" data-copy-link>复制文章链接</button>
     </div>
   </article>
+
+  <script is:inline>
+    const copyBtn = document.querySelector('[data-copy-link]');
+    copyBtn?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        copyBtn.textContent = '已复制链接';
+        setTimeout(() => {
+          copyBtn.textContent = '复制文章链接';
+        }, 2000);
+      } catch {
+        copyBtn.textContent = '请手动复制地址栏';
+      }
+    });
+  </script>
 </Layout>

@@ -4,19 +4,27 @@ import Layout from '../../layouts/Layout.astro';
 import { getExcerpt, getReadingMinutes } from '../../utils/content';
 
 export async function getStaticPaths() {
-  const mvps = await getCollection('mvp');
-  return mvps.map((mvp) => ({
+  const sorted = (await getCollection('mvp')).sort(
+    (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+  );
+  return sorted.map((mvp, index) => ({
     params: { slug: mvp.id.replace(/.md$/, '') },
-    props: { mvp },
+    props: {
+      mvp,
+      newer: sorted[index - 1] ?? null,
+      older: sorted[index + 1] ?? null,
+    },
   }));
 }
 
-const { mvp } = Astro.props;
-const { Content } = await render(mvp);
+const { mvp, newer, older } = Astro.props;
+const { Content, headings } = await render(mvp);
 
 const formatDate = (date: Date) => date.toISOString().slice(0, 10);
 const description = getExcerpt(mvp.body, 120);
 const readingMinutes = getReadingMinutes(mvp.body);
+const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const showToc = tocHeadings.length >= 3;
 
 const statusLabels: Record<string, string> = {
   testing: '验证中',
@@ -49,14 +57,64 @@ const statusLabels: Record<string, string> = {
       </p>
     </header>
 
+    {showToc && (
+      <details class="article-toc">
+        <summary>目录 · {tocHeadings.length} 节</summary>
+        <ol>
+          {tocHeadings.map((h) => (
+            <li class={`toc-depth-${h.depth}`}>
+              <a href={`#${h.slug}`}>{h.text}</a>
+            </li>
+          ))}
+        </ol>
+      </details>
+    )}
+
     <div class="article-content">
       <div class="article-prose prose">
         <Content />
       </div>
     </div>
 
+    {(older || newer) && (
+      <nav class="article-pager" aria-label="相邻实验">
+        {older ? (
+          <a href={`/mvp/${older.id}`} class="article-pager-link">
+            <span class="article-pager-dir">← 上一篇</span>
+            <span class="article-pager-title">{older.data.title}</span>
+          </a>
+        ) : (
+          <div aria-hidden="true"></div>
+        )}
+        {newer ? (
+          <a href={`/mvp/${newer.id}`} class="article-pager-link is-next">
+            <span class="article-pager-dir">下一篇 →</span>
+            <span class="article-pager-title">{newer.data.title}</span>
+          </a>
+        ) : (
+          <div aria-hidden="true"></div>
+        )}
+      </nav>
+    )}
+
     <div class="article-back">
       <a href="/mvp" class="back-link">返回实验列表</a>
+      <button type="button" class="copy-link-btn" data-copy-link>复制文章链接</button>
     </div>
   </article>
+
+  <script is:inline>
+    const copyBtn = document.querySelector('[data-copy-link]');
+    copyBtn?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        copyBtn.textContent = '已复制链接';
+        setTimeout(() => {
+          copyBtn.textContent = '复制文章链接';
+        }, 2000);
+      } catch {
+        copyBtn.textContent = '请手动复制地址栏';
+      }
+    });
+  </script>
 </Layout>

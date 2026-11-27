@@ -11,11 +11,21 @@ const formatDate = (date: Date) => date.toISOString().slice(0, 10);
 const latestDate = thoughts[0] ? formatDate(thoughts[0].data.date) : '--';
 const earliestDate = thoughts[thoughts.length - 1] ? formatDate(thoughts[thoughts.length - 1].data.date) : '--';
 const totalEntries = thoughts.length;
+
+const tagCounts = new Map<string, number>();
+for (const thought of thoughts) {
+  for (const tag of thought.data.tags) {
+    tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+  }
+}
+const allTags = [...tagCounts.entries()]
+  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+  .map(([tag, count]) => ({ tag, count }));
 ---
 
 <Layout title="思考" description="那些还没有答案、但值得反复停留的问题。">
   <section class="page-wrap page-shell">
-    <div class="page-header reveal">
+    <div class="page-header">
       <div class="page-header-copy">
         <p class="page-kicker">Thinking archive</p>
         <h1 class="page-title">思考</h1>
@@ -43,30 +53,132 @@ const totalEntries = thoughts.length;
       </aside>
     </div>
 
-    <div class="divider reveal"><div class="divider-dot"></div></div>
+    <div class="divider"><div class="divider-dot"></div></div>
 
-    <div class="writing-list">
-      {thoughts.map((thought) => (
-        <a href={`/thinking/${thought.id}`} class="writing-item reveal">
-          <div class="writing-meta">
-            <span>{formatDate(thought.data.date)}</span>
-            <span>约 {thought.data.readingMinutes ?? getReadingMinutes(thought.body)} 分钟</span>
-          </div>
+    <div class="archive-controls" aria-label="筛选思考文章">
+      <div class="archive-search-row">
+        <input
+          id="thinking-search"
+          class="archive-search"
+          type="search"
+          placeholder="搜索标题、摘要或标签…"
+          aria-label="搜索思考文章"
+          autocomplete="off"
+        />
+        <span id="thinking-status" class="archive-status" aria-live="polite">共 {totalEntries} 篇</span>
+      </div>
 
-          <div class="writing-title-row">
-            <h2 class="writing-title">{thought.data.title}</h2>
-            <span class="writing-arrow">↗</span>
-          </div>
+      {allTags.length > 0 && (
+        <div class="archive-tags" role="group" aria-label="按标签筛选">
+          <button type="button" class="tag-filter" data-tag="" aria-pressed="true">全部 ({totalEntries})</button>
+          {allTags.map(({ tag, count }) => (
+            <button type="button" class="tag-filter" data-tag={tag} aria-pressed="false">
+              #{tag} ({count})
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
 
-          <p class="writing-summary">{thought.data.summary ?? getExcerpt(thought.body, 108)}</p>
-        </a>
-      ))}
+    <div class="writing-list" id="thinking-list">
+      {thoughts.map((thought) => {
+        const summary = thought.data.summary ?? getExcerpt(thought.body, 108);
+        return (
+          <a
+            href={`/thinking/${thought.id}`}
+            class="writing-item"
+            data-title={thought.data.title.toLowerCase()}
+            data-summary={summary.toLowerCase()}
+            data-tags={thought.data.tags.join('|')}
+          >
+            <div class="writing-meta">
+              <span>{formatDate(thought.data.date)}</span>
+              <span>约 {thought.data.readingMinutes ?? getReadingMinutes(thought.body)} 分钟</span>
+            </div>
+
+            <div class="writing-title-row">
+              <h2 class="writing-title">{thought.data.title}</h2>
+              <span class="writing-arrow" aria-hidden="true">↗</span>
+            </div>
+
+            <p class="writing-summary">{summary}</p>
+
+            {thought.data.tags.length > 0 && (
+              <div class="writing-tags">
+                {thought.data.tags.map((tag) => (
+                  <span class="tag">#{tag}</span>
+                ))}
+              </div>
+            )}
+          </a>
+        );
+      })}
+    </div>
+
+    <div id="thinking-empty" class="empty-state" hidden>
+      <p>没有找到符合条件的思考文章。</p>
     </div>
 
     {thoughts.length === 0 && (
-      <div class="empty-state reveal">
+      <div class="empty-state">
         <p>这里还没有思考条目。</p>
       </div>
     )}
   </section>
+
+  <script is:inline>
+    const searchInput = document.getElementById('thinking-search');
+    const statusEl = document.getElementById('thinking-status');
+    const emptyEl = document.getElementById('thinking-empty');
+    const items = [...document.querySelectorAll('#thinking-list .writing-item')];
+    const tagButtons = [...document.querySelectorAll('.archive-tags .tag-filter')];
+    let activeTag = new URLSearchParams(window.location.search).get('tag') || '';
+
+    const knownTags = new Set(tagButtons.map((btn) => btn.dataset.tag || ''));
+    if (!knownTags.has(activeTag)) activeTag = '';
+
+    const applyFilter = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      let visible = 0;
+
+      for (const item of items) {
+        const title = item.dataset.title || '';
+        const summary = item.dataset.summary || '';
+        const tags = (item.dataset.tags || '').split('|').filter(Boolean);
+        const matchesTag = !activeTag || tags.includes(activeTag);
+        const matchesQuery =
+          !q ||
+          title.includes(q) ||
+          summary.includes(q) ||
+          tags.some((t) => t.toLowerCase().includes(q));
+        const show = matchesTag && matchesQuery;
+        item.hidden = !show;
+        if (show) visible += 1;
+      }
+
+      tagButtons.forEach((btn) => {
+        btn.setAttribute('aria-pressed', String((btn.dataset.tag || '') === activeTag));
+      });
+
+      if (statusEl) {
+        statusEl.textContent =
+          activeTag || q ? `显示 ${visible} / ${items.length} 篇` : `共 ${items.length} 篇`;
+      }
+      if (emptyEl) emptyEl.hidden = visible > 0;
+    };
+
+    tagButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTag = btn.dataset.tag || '';
+        const url = new URL(window.location.href);
+        if (activeTag) url.searchParams.set('tag', activeTag);
+        else url.searchParams.delete('tag');
+        window.history.replaceState({}, '', url);
+        applyFilter();
+      });
+    });
+
+    searchInput?.addEventListener('input', applyFilter);
+    applyFilter();
+  </script>
 </Layout>
